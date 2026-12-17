@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBSA Smart Bin Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Verdana, sans-serif; font-size: 14px; background: #eef4f1; color: #17332b; margin: 0; }
+  header { background: #17332b; color: #fff; padding: 16px; }
+  header h1 { margin: 0; font-size: 22px; }
+  main { max-width: 960px; margin: auto; padding: 16px; display: grid; gap: 16px; }
+  section { background: #fff; border-radius: 10px; padding: 16px; min-width: 0; }
+  h2 { font-size: 16px; margin-top: 0; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .cards section { text-align: center; }
+  .cards b { display: block; font-size: 28px; }
+  .chart { display: flex; gap: 8px; height: 180px; overflow-x: auto; }
+  .col { flex: 1; min-width: 60px; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; font-size: 11px; }
+  .bar { background: #2e8b62; border-radius: 4px 4px 0 0; }
+  .full .bar { background: #c4432b; }
+  .table { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 8px 4px; border-bottom: 1px solid #dde8e3; }
+  input { padding: 8px; border: 1px solid #b8ccc4; border-radius: 6px; }
+  button { background: #17332b; color: #fff; border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+  input[type=range] { width: 100%; padding: 0; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  #logout { background: transparent; border: 1px solid #fff; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header><div><h1>MBSA Smart Bin Dashboard</h1><div id="status">Loading...</div></div><button id="logout">Log out</button></header>
+<main id="app" hidden>
+
+  <div class="cards">
+    <section>Total bins<b id="total">-</b></section>
+    <section>Need collection<b id="fullCount">-</b></section>
+    <section>Average fill<b id="average">-</b></section>
+  </div>
+
+  <section>
+    <h2>Fill level by bin</h2>
+    <div class="chart" id="chart"></div>
+  </section>
+
+  <section>
+    <h2>Collection route (fullest first)</h2>
+    <ol id="route"></ol>
+  </section>
+
+  <section>
+    <h2>Manage bins</h2>
+    <input id="location" placeholder="Location">
+    <input id="level" type="number" min="0" max="100" placeholder="Fill %">
+    <button id="save">Add bin</button>
+    <button id="simulate">Simulate sensor</button>
+    <div class="table"><table>
+      <thead><tr><th>Location</th><th>Fill</th><th>Action</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Auto-scaling simulation</h2>
+    <label>Users online: <b id="users"></b><input id="slider" type="range" min="0" max="500" step="10" value="50"></label>
+    <p id="scale"></p>
+    <small>Assumption: 1 server handles 100 users, and a local setup keeps 5 servers on for peak demand. This is a simulation, not live Firebase data.</small>
+  </section>
+</main>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+  import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot }
+    from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+  import { getAuth, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyB_1i3tZ-94XYO2JOEtiI24tuJIFvS8jf4",
+    authDomain: "smart-bin-6715f.firebaseapp.com",
+    projectId: "smart-bin-6715f",
+    storageBucket: "smart-bin-6715f.firebasestorage.app",
+    messagingSenderId: "368376111688",
+    appId: "1:368376111688:web:e01ba5903b9cfc7a29ae7d"
+  };
+
+  const firebaseApp = initializeApp(firebaseConfig);
+  const db = getFirestore(firebaseApp);
+  const auth = getAuth(firebaseApp);
+  const binsRef = collection(db, "bins");
+  const $ = id => document.getElementById(id);
+  const clean = text => String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const showError = error => $("status").textContent = "Database error: " + error.message;
+  let bins = [];
+  let editId = null;
+
+  const starter = {
+    bin1: { location: "Seksyen 7, Shah Alam", level: 35 },
+    bin2: { location: "Seksyen 13, Shah Alam", level: 85 },
+    bin3: { location: "Tasik Shah Alam", level: 60 }
+  };
+
+  const listen = () => onSnapshot(binsRef, snapshot => {
+    if (snapshot.empty && !snapshot.metadata.fromCache) {
+      Object.entries(starter).forEach(([id, data]) => setDoc(doc(db, "bins", id), data).catch(showError));
+      return;
+    }
+    bins = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    show();
+  }, showError);
+
+  let stop = null;
+  onAuthStateChanged(auth, user => {
+    if (stop) stop();
+    stop = null;
+    if (!user) return location.replace("login.html");
+    $("app").hidden = false;
+    stop = listen();
+  });
+  $("logout").onclick = () => signOut(auth);
+
+  function show() {
+    const full = bins.filter(b => b.level >= 80).sort((a, b) => b.level - a.level);
+    $("status").textContent = "Live data from Firestore";
+    $("total").textContent = bins.length;
+    $("fullCount").textContent = full.length;
+    $("average").textContent = bins.length ? Math.round(bins.reduce((sum, b) => sum + Number(b.level), 0) / bins.length) + "%" : "-";
+
+    $("chart").innerHTML = bins.map(b => `
+      <div class="col ${b.level >= 80 ? "full" : ""}">${Number(b.level)}%
+        <div class="bar" style="height:${Number(b.level)}px"></div>${clean(b.location)}
+      </div>`).join("");
+
+    $("route").innerHTML = full.map(b => `<li>${clean(b.location)} (${Number(b.level)}%)</li>`).join("")
+      || "No collection needed now.";
+
+    $("rows").innerHTML = bins.map(b => `
+      <tr><td>${clean(b.location)}</td><td>${Number(b.level)}%</td>
+      <td><button data-edit="${b.id}">Edit</button> <button data-delete="${b.id}">Delete</button></td></tr>`).join("");
+  }
+
+  $("rows").onclick = e => {
+    const { edit, delete: remove } = e.target.dataset;
+    if (edit) {
+      const b = bins.find(x => x.id === edit);
+      editId = edit;
+      $("location").value = b.location;
+      $("level").value = b.level;
+      $("save").textContent = "Save changes";
+    }
+    if (remove && confirm("Delete this bin?")) deleteDoc(doc(db, "bins", remove)).catch(showError);
+  };
+
+  $("save").onclick = () => {
+    const location = $("location").value.trim();
+    const level = Number($("level").value);
+    if (!location || $("level").value === "" || level < 0 || level > 100) {
+      alert("Enter a location and a fill level from 0 to 100.");
+      return;
+    }
+    const data = { location, level };
+    (editId ? updateDoc(doc(db, "bins", editId), data) : addDoc(binsRef, data)).catch(showError);
+    editId = null;
+    $("location").value = $("level").value = "";
+    $("save").textContent = "Add bin";
+  };
+
+  $("simulate").onclick = () => bins.forEach(b => {
+    const level = b.level >= 80 ? 0 : Math.min(100, b.level + Math.floor(Math.random() * 25));
+    updateDoc(doc(db, "bins", b.id), { level }).catch(showError);
+  });
+
+  function scale() {
+    const users = Number($("slider").value);
+    const servers = Math.ceil(users / 100);
+    $("users").textContent = users;
+    $("scale").textContent = `Cloud auto-scaling: ${servers} server(s). Local setup: 5 servers. Idle capacity avoided: ${5 - servers} server(s).`;
+  }
+  $("slider").oninput = scale;
+  scale();
+</script>
+</body>
+</html>

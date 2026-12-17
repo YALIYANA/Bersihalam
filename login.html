@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Login - Smart Bin</title>
+<style>
+  * { box-sizing: border-box; }
+   body { font-family: Verdana, sans-serif; font-size: 14px; background: #17332b url("US_ShahAlam_MY_Header.jpg") center / cover no-repeat fixed; color: #17332b; margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  form { background: #fff; border-radius: 16px; padding: 32px 28px; width: 100%; max-width: 360px; display: grid; gap: 8px; box-shadow: 0 16px 40px #0004; }
+  .icon { font-size: 40px; text-align: center; background: #eef4f1; border-radius: 50%; width: 80px; height: 80px; line-height: 80px; margin: auto; }
+  h1 { font-size: 22px; margin: 8px 0 0; text-align: center; }
+  p { margin: 0 0 12px; text-align: center; color: #557068; }
+  input[type=email], input[type=password], input[type=text] { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #b8ccc4; margin-bottom: 8px; }
+  input:focus { outline: 2px solid #2e8b62; }
+  .show { display: flex; align-items: center; gap: 8px; }
+  button { padding: 12px; margin-top: 8px; border: 0; border-radius: 8px; background: #17332b; color: #fff; font-weight: bold; cursor: pointer; }
+  button:hover { background: #2e8b62; }
+  #error { color: #c4432b; text-align: center; min-height: 18px; }
+   body { place-items: center start; padding-left: 8vw; }
+
+  @media (max-width: 700px) {
+body { place-items: center; padding: 16px; }
+  }
+  form { max-width: 400px; padding: 20px 28px; gap: 4px; border-radius: 6px; }
+  .icon { width: 56px; height: 56px; line-height: 56px; font-size: 28px; }
+  h1 { margin-top: 4px; }
+  p { margin-bottom: 4px; }
+  input[type=email], input[type=password], input[type=text] { padding: 8px; margin-bottom: 4px; border-radius: 4px; }
+  button { padding: 10px; margin-top: 6px; border-radius: 4px; }
+  #error { min-height: 0; }
+</style>
+</head>
+<body>
+<form id="login">
+  <div class="icon" aria-hidden="true">♻️</div>
+  <h1>BersihAlam</h1>
+  <p>Smarter pickups, greener Shah Alam</p>
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="username" required>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button>Log in</button>
+</form>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyB_1i3tZ-94XYO2JOEtiI24tuJIFvS8jf4",
+    authDomain: "smart-bin-6715f.firebaseapp.com",
+    projectId: "smart-bin-6715f",
+    storageBucket: "smart-bin-6715f.firebasestorage.app",
+    messagingSenderId: "368376111688",
+    appId: "1:368376111688:web:e01ba5903b9cfc7a29ae7d"
+  };
+
+  const auth = getAuth(initializeApp(firebaseConfig));
+  const $ = id => document.getElementById(id);
+
+  // Already logged in (or just logged in): open the dashboard
+  onAuthStateChanged(auth, user => { if (user) location.replace("index.html"); });
+
+  $("login").onsubmit = e => {
+    e.preventDefault();
+    signInWithEmailAndPassword(auth, $("email").value, $("password").value)
+     .catch(() => alert("Wrong email or password."));
+  };
+</script>
+</body>
+</html>
